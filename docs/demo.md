@@ -22,8 +22,12 @@ process each, and criticality against the source.
    *who answers* stays grey: the model answers. Click to bend the world: only there do the agents turn blue and
    take over. This is [formalism B](formalisms.md#b-complementing-source-models): never worse than the source
    (up to the estimation error of the criticality), better where it is wrong.
-5. Try the **steps** and **chirp** worlds. Steps have jumps, which a single smooth model blurs. Chirp oscillates
-   faster near 0, so one length scale cannot fit everywhere.
+5. Choose the **chirp** world. It oscillates faster and faster towards 0, so one length scale cannot fit everywhere:
+   near 0 the agents keep failing, retracting and being re-covered by a neighbour, and the error stays high
+   (about 0.3, for a noise of 0.05). Tick **learned sensitivity**: each agent now learns its own length scale from
+   its memory, short near 0 and longer elsewhere (the range is shown under the plots). The error falls to the
+   noise level. This is `adapt_every` in the library ([Concepts](concepts.md#learned-sensitivity)).
+6. Try the **steps** world: jumps, which a single smooth model blurs.
 
 ## What you are seeing
 
@@ -36,6 +40,6 @@ process each, and criticality against the source.
 | strip *who answers* | `status`: blue 0 (covering agents), light blue 1 (neighbours), grey 2 (source) |
 
 Parameters: `radius=0.12`, `neighbourhood=0.03`, `tau=3`, `n_min=6`, `memory=30`, `length_scale=0.035`,
-`noise=0.01`, `capacity=60`, `overflow="forget"`, `neighbours_predict` on with the running mean as source and off
+`noise=0.01`, `capacity=60`, `overflow="forget"`, `adapt_every=10` when *learned sensitivity* is ticked, `neighbours_predict` on with the running mean as source and off
 with the model as source. The code is in
 [`docs/javascripts/demo.js`](https://github.com/nverstaevel/ctxlearn/blob/main/docs/javascripts/demo.js).

@@ -14,7 +14,9 @@
   const P = {
     radius: 0.12, neighbourhood: 0.03, tau: 3.0, n_min: 6, destroy: 50.0, ema: 0.05,
     capacity: 60, memory: 30, length_scale: 0.035, noise: 0.01,
+    adapt_every: 10, adapt_steps: 5, adapt_rate: 0.3, sensitivity_range: 20,   // learned sensitivity (when ticked)
   };
+  let adaptOn = false;
   const WINDOW = 1500, NOISE_SD = 0.05, YMIN = -2.4, YMAX = 2.4, GRID = 300, HIST = 4000, ROLL = 200;
   const COL = { agents: "#2f6fdf", useless: "#9aa3ad", source: "#7a7f87", window: "#e08a1e",
                 retract: "#d64545", create: "#2a9d5b", neighbour: "#8fb3f0" };
@@ -66,27 +68,48 @@
     constructor(x, y, es) {
       this.lo = x - P.radius / 2; this.hi = x + P.radius / 2;
       this.X = [x]; this.Y = [y]; this.err = es; this.errsrc = es; this.dirty = true; this.born = t;
-      this.flash = 0;
+      this.flash = 0; this.ls = P.length_scale; this.since = 0;
     }
     get n() { return this.X.length; }
     fit() {
       if (!this.dirty) return;
       const n = this.n, K = new Float64Array(n * n);
       this.mu = this.Y.reduce((a, b) => a + b, 0) / n;
-      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) K[i * n + j] = kern(this.X[i], this.X[j], P.length_scale) + (i === j ? P.noise : 0);
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) K[i * n + j] = kern(this.X[i], this.X[j], this.ls) + (i === j ? P.noise : 0);
       this.alpha = cholSolve(K, n, this.Y.map((v) => v - this.mu));
       this.dirty = false;
     }
     f(x) {
       this.fit();
       let v = this.mu;
-      for (let i = 0; i < this.n; i++) v += kern(this.X[i], x, P.length_scale) * this.alpha[i];
+      for (let i = 0; i < this.n; i++) v += kern(this.X[i], x, this.ls) * this.alpha[i];
       return v;
     }
     add(x, y) {
-      this.X.push(x); this.Y.push(y);
+      this.X.push(x); this.Y.push(y); this.since++;
       if (this.n > P.memory) { this.X.shift(); this.Y.shift(); }   // overflow 'forget'
       this.dirty = true;
+      if (adaptOn && this.since >= P.adapt_every && this.n >= 2 * P.n_min) { this.since = 0; this.adapt(); }
+    }
+    // learned sensitivity (one input here: the agent's own length scale), as in reference._adapt:
+    // gradient ascent on the log marginal likelihood of its memory w.r.t. log(ls); the box follows.
+    adapt() {
+      const n = this.n, mu = this.Y.reduce((a, b) => a + b, 0) / n, y = this.Y.map((v) => v - mu);
+      const lo = Math.log(P.length_scale / P.sensitivity_range), hi = Math.log(P.length_scale * P.sensitivity_range);
+      let th = Math.log(this.ls); const old = this.ls;
+      for (let s = 0; s < P.adapt_steps; s++) {
+        const ls = Math.exp(th), Kf = new Float64Array(n * n), K = new Float64Array(n * n);
+        for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { Kf[i * n + j] = kern(this.X[i], this.X[j], ls); K[i * n + j] = Kf[i * n + j] + (i === j ? P.noise : 0); }
+        const al = cholSolve(K, n, y), G = [];
+        for (let j = 0; j < n; j++) { const e = new Float64Array(n); e[j] = 1; G.push(cholSolve(K, n, e)); }
+        let g = 0;
+        for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) g += (al[i] * al[j] - G[j][i]) * Kf[i * n + j] * (this.X[i] - this.X[j]) ** 2;
+        g *= 0.5 / (ls * ls) / n;
+        th = Math.min(hi, Math.max(lo, th + P.adapt_rate * g / Math.max(1, Math.abs(g))));
+      }
+      this.ls = Math.exp(th);
+      const r = this.ls / old, mid = 0.5 * (this.lo + this.hi), h = 0.5 * (this.hi - this.lo) * r;   // zone_follows
+      this.lo = mid - h; this.hi = mid + h; this.dirty = true;
     }
     useful() { return this.n >= P.n_min && this.err < this.errsrc; }
     crit() { return this.err / Math.max(this.errsrc, 1e-12); }
@@ -200,6 +223,7 @@
       <label>Source <select data-a="source"><option value="mean">none (running mean)</option><option value="model">a model of the initial world</option></select></label>
       <label>Speed <select data-a="speed"><option value="2">slow</option><option value="8" selected>normal</option><option value="30">fast</option></select></label>
       <label><input type="checkbox" data-a="win" checked> global model on a window</label>
+      <label title="Each agent learns its own length scale from its memory (adapt_every=10)"><input type="checkbox" data-a="adapt"> learned sensitivity</label>
     </div>
     <canvas class="ctxd-main" title="Click anywhere: the world bends towards your click there"></canvas>
     <div class="ctxd-legend">
@@ -242,6 +266,7 @@
     if (a === "world") { world = e.target.value; bumps = []; events.push({ t, kind: "global" }); }
     if (a === "source") reset();
     if (a === "speed") speed = +e.target.value;
+    if (a === "adapt") { adaptOn = e.target.checked; if (!adaptOn) for (const ag of agents) { ag.ls = P.length_scale; ag.dirty = true; } }
     if (a === "win") { showWin = e.target.checked; root.querySelector(".ctxd-wl").style.opacity = showWin ? 1 : 0.35; }
   });
   cMain.addEventListener("click", (e) => {
@@ -325,10 +350,12 @@
     const m = [0, 1, 2].map((k) => roll.length ? Math.sqrt(roll.reduce((a, r) => a + r[k], 0) / roll.length) : 0);
     const share = roll.length ? roll.filter((r) => r[3] < 2).length / roll.length : 0;
     const useful = agents.filter((a) => a.useful()).length;
+    const lss = agents.map((a) => a.ls).sort((p, q) => p - q);
+    const lsTxt = adaptOn && lss.length ? ` · length scales ${lss[0].toFixed(3)} to ${lss[lss.length - 1].toFixed(3)}` : "";
     statsEl.innerHTML = `<b>Last ${ROLL} examples, RMSE</b>: agents <b style="color:${COL.agents}">${m[0].toFixed(3)}</b> ·
       source <b style="color:${COL.source}">${m[1].toFixed(3)}</b>${showWin ? ` · window GP <b style="color:${COL.window}">${m[2].toFixed(3)}</b>` : ""}
       (noise ${NOISE_SD}) &nbsp;|&nbsp; agents answer ${(100 * share).toFixed(0)} % of the time &nbsp;|&nbsp;
-      ${agents.length} agents, ${useful} useful · created ${stats.created}, retractions ${stats.retracted}, extensions ${stats.extended}, destroyed ${stats.destroyed}`;
+      ${agents.length} agents, ${useful} useful · created ${stats.created}, retractions ${stats.retracted}, extensions ${stats.extended}, destroyed ${stats.destroyed}${lsTxt}`;
   }
 
   // ------------------------------------------------------------------ loop (pauses when off screen)
