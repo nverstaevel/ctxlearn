@@ -48,6 +48,14 @@ pub struct Params {
     pub errors_on_failure: bool,
     /// Useful neighbours answer before the source when no useful agent covers the point.
     pub neighbours_predict: bool,
+    /// 0: one length scale for all. k > 0: every k examples an agent adds, it adapts its length scale per
+    /// dimension on its own memory (learned sensitivity).
+    pub adapt_every: usize,
+    pub adapt_steps: usize,
+    pub adapt_rate: f64,
+    pub sensitivity_range: f64,
+    /// The box follows the learned sensitivity (stretched where the length scale grew).
+    pub zone_follows: bool,
 }
 
 impl Default for Params {
@@ -67,6 +75,11 @@ impl Default for Params {
             refresh: 1000,
             errors_on_failure: true,
             neighbours_predict: true,
+            adapt_every: 0,
+            adapt_steps: 5,
+            adapt_rate: 0.3,
+            sensitivity_range: 20.0,
+            zone_follows: true,
         }
     }
 }
@@ -204,19 +217,28 @@ impl Collective {
     }
 
     fn add(&mut self, i: usize, x: &[f64], y: f64) {
+        self.slots[i].as_mut().unwrap().since += 1;
         let full = self.slots[i].as_ref().unwrap().n() >= self.p.memory;
+        let mut done = false;
         if full && self.p.overflow == Overflow::Split {
             if let Some(k) = self.slots.iter().position(|a| a.is_none()) {
                 let a = self.slots[i].as_mut().unwrap();
                 if let Some(b) = a.split_with(x, y, &self.p) {
                     self.slots[k] = Some(b);
                     self.splits += 1;
-                    return;
+                    done = true;
                 }
             }
         }
         let p = self.p.clone();
-        self.slots[i].as_mut().unwrap().insert(x, y, &p);
+        let a = self.slots[i].as_mut().unwrap();
+        if !done {
+            a.insert(x, y, &p);
+        }
+        if p.adapt_every > 0 && a.since >= p.adapt_every && a.n() >= 2 * p.n_min {
+            a.since = 0;
+            a.adapt(&p);
+        }
     }
 
     fn create(&mut self, x: &[f64], y: f64, es: f64) {
@@ -239,7 +261,14 @@ impl Collective {
             }
         };
         let p = self.p.clone();
-        let mut a = Agent::new(x, p.radius, es, self.d, p.memory);
+        let mut a = Agent::new(
+            x,
+            p.radius,
+            es,
+            self.d,
+            p.memory,
+            vec![p.length_scale; self.d],
+        );
         a.insert(x, y, &p);
         self.slots[k] = Some(a);
         self.created += 1;
@@ -292,4 +321,31 @@ pub fn prequential_many(
         .par_iter()
         .map(|(x, y, s)| prequential(x, y, s, d, p))
         .collect()
+}
+
+/// Batch use: learn every training row once, in the given order, then predict the test rows without learning.
+/// `xs`/`ys`/`s`: training rows and source predictions; `xt`/`st`: test rows and source predictions.
+pub fn fit_predict(
+    xs: &[f64],
+    ys: &[f64],
+    s: &[f64],
+    xt: &[f64],
+    st: &[f64],
+    d: usize,
+    p: &Params,
+) -> (Vec<f64>, Vec<u8>, Info) {
+    assert_eq!(xs.len(), ys.len() * d);
+    assert_eq!(xt.len(), st.len() * d);
+    let mut c = Collective::new(d, p.clone());
+    for t in 0..ys.len() {
+        c.learn_one(&xs[t * d..(t + 1) * d], ys[t], s[t]);
+    }
+    let mut yhat = Vec::with_capacity(st.len());
+    let mut status = Vec::with_capacity(st.len());
+    for t in 0..st.len() {
+        let (v, k) = c.predict_one(&xt[t * d..(t + 1) * d], st[t]);
+        yhat.push(v);
+        status.push(k);
+    }
+    (yhat, status, c.info())
 }

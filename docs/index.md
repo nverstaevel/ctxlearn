@@ -18,6 +18,8 @@ It decides **locally**:
 
 When no agent is useful, the source answers.
 
+[Try the live demo](demo.md){ .md-button .md-button--primary } [See the results](results.md){ .md-button }
+
 ![rolling error on a stream with a local then a global drift](assets/drift_error.png)
 
 *Example 01: a stream changes locally at t = 3000, then globally at t = 6000. Agents re-learn only where the world

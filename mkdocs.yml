@@ -14,6 +14,7 @@ theme:
       toggle: {icon: material/brightness-4, name: Light mode}
 nav:
   - Home: index.md
+  - Live demo: demo.md
   - Concepts: concepts.md
   - The two formalisms: formalisms.md
   - User guide: guide.md
@@ -22,6 +23,7 @@ nav:
   - Proofs: proofs.md
   - API: api.md
 markdown_extensions:
+  - md_in_html
   - admonition
   - attr_list
   - tables
@@ -33,6 +35,9 @@ markdown_extensions:
         - name: mermaid
           class: mermaid
           format: !!python/name:pymdownx.superfences.fence_code_format
+extra_css:
+  - stylesheets/demo.css
 extra_javascript:
+  - javascripts/demo.js
   - javascripts/mathjax.js
   - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js

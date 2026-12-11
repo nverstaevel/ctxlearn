@@ -9,8 +9,13 @@ class Params:
     """Hyper-parameters of a collective of kernel context agents.
 
     Geometry
-        radius        side of the box of a newly created agent (input units).
-        neighbourhood margin around boxes used to find neighbours when no agent covers a point.
+        zone          'box': the validity zone is an axis-aligned box (classic context agents).
+                      'kernel': an ellipsoid {z : (z - c)^T P (z - c) <= 1} with a full matrix P, reshaped by
+                      rank-one updates along the direction of each failure or extension (oblique zones emerge);
+                      predictions of several agents are blended with weights exp(-q/2) / err.
+                      Experimental, NumPy reference only: on our benchmarks it did not beat boxes.
+        radius        side of the box (diameter of the ball) of a newly created agent (input units).
+        neighbourhood margin around zones used to find neighbours when no agent covers a point.
     Non-cooperative situations
         tau           an agent is *wrong* on (x, y) when (y - f(x))^2 > tau^2 * err (after `n_min` examples).
         n_min         examples an agent needs before it can be wrong, useful, or destroyed.
@@ -29,11 +34,19 @@ class Params:
         noise         noise variance added to the kernel diagonal.
         overflow      'forget': a full agent drops its oldest example (dynamic environments);
                       'split' : a full agent splits at the median of its widest dimension (NumPy, Rust only).
+    Learned sensitivity (all backends)
+        adapt_every   0: every agent uses `length_scale` on every dimension. k > 0: every k examples it adds, an
+                      agent adapts one length scale per dimension by gradient ascent on the marginal likelihood of
+                      its own memory (its history): it learns which dimensions its outputs depend on.
+        adapt_steps, adapt_rate  gradient steps per adaptation and step size on log length scales.
+        sensitivity_range  length scales stay within [length_scale / range, length_scale * range].
+        zone_follows  the zone is stretched along dimensions whose length scale grew (and shrunk along the others).
         refresh       exact recomputation of the inverse every `refresh` incremental updates (rounding control).
     JAX only
         max_active    at most this many agents (covering or neighbouring x) are evaluated per step; beyond it the
                       extra ones are ignored for that step and counted in `truncated`. Other backends: no limit.
     """
+    zone: str = "box"
     radius: float = 1.0
     neighbourhood: float = 0.25
     tau: float = 3.0
@@ -46,11 +59,18 @@ class Params:
     noise: float = 0.01
     overflow: str = "forget"
     refresh: int = 1000
+    adapt_every: int = 0
+    adapt_steps: int = 5
+    adapt_rate: float = 0.3
+    sensitivity_range: float = 20.0
+    zone_follows: bool = True
     max_active: int = 16
     errors_on_failure: bool = True
     neighbours_predict: bool = True
 
     def __post_init__(self):
+        if self.zone not in ("box", "kernel"):
+            raise ValueError("zone must be 'box' or 'kernel'")
         if self.overflow not in ("forget", "split"):
             raise ValueError("overflow must be 'forget' or 'split'")
         if self.memory < 2 or self.capacity < 1 or self.n_min < 1:

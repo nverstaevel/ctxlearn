@@ -9,6 +9,10 @@ pub struct Agent {
     pub hi: Vec<f64>,
     pub err: f64,
     pub errsrc: f64,
+    /// Length scale per input dimension: the agent's learned sensitivity.
+    pub ls: Vec<f64>,
+    /// Examples added since the last adaptation of `ls`.
+    pub since: usize,
     d: usize,
     m: usize,
     xs: Vec<f64>,     // (m, d)
@@ -22,13 +26,21 @@ pub struct Agent {
     alpha: Option<(f64, Vec<f64>)>, // cached (mu, G (y - mu))
 }
 
-fn kern(a: &[f64], b: &[f64], ls: f64) -> f64 {
-    let d2: f64 = a.iter().zip(b).map(|(u, v)| (u - v) * (u - v)).sum();
-    (-d2 / (2.0 * ls * ls)).exp()
+fn kern(a: &[f64], b: &[f64], ls: &[f64]) -> f64 {
+    let d2: f64 = a
+        .iter()
+        .zip(b)
+        .zip(ls)
+        .map(|((u, v), l)| {
+            let z = (u - v) / l;
+            z * z
+        })
+        .sum();
+    (-0.5 * d2).exp()
 }
 
 impl Agent {
-    pub fn new(x: &[f64], radius: f64, es: f64, d: usize, m: usize) -> Self {
+    pub fn new(x: &[f64], radius: f64, es: f64, d: usize, m: usize, ls: Vec<f64>) -> Self {
         let mut g = vec![0.0; m * m];
         for i in 0..m {
             g[i * m + i] = 1.0;
@@ -38,6 +50,8 @@ impl Agent {
             hi: x.iter().map(|v| v + radius / 2.0).collect(),
             err: es,
             errsrc: es,
+            ls,
+            since: 0,
             d,
             m,
             xs: vec![0.0; m * d],
@@ -67,7 +81,7 @@ impl Agent {
     }
 
     /// Posterior mean at `x` (alpha cached between changes of the memory).
-    pub fn predict(&mut self, x: &[f64], p: &Params) -> f64 {
+    pub fn predict(&mut self, x: &[f64], _p: &Params) -> f64 {
         if self.alpha.is_none() {
             let m = self.m;
             let mut mu = 0.0;
@@ -94,7 +108,7 @@ impl Agent {
         let mut v = *mu;
         for j in 0..self.m {
             if self.valid[j] {
-                v += kern(self.xrow(j), x, p.length_scale) * al[j];
+                v += kern(self.xrow(j), x, &self.ls) * al[j];
             }
         }
         v
@@ -127,7 +141,7 @@ impl Agent {
         let r: Vec<f64> = (0..m)
             .map(|i| {
                 if self.valid[i] {
-                    kern(self.xrow(i), x, p.length_scale)
+                    kern(self.xrow(i), x, &self.ls)
                 } else {
                     0.0
                 }
@@ -174,8 +188,8 @@ impl Agent {
         let mut a = vec![0.0; k * k];
         for (u, &i) in idx.iter().enumerate() {
             for (v, &j) in idx.iter().enumerate() {
-                a[u * k + v] = kern(self.xrow(i), self.xrow(j), p.length_scale)
-                    + if u == v { p.noise } else { 0.0 };
+                a[u * k + v] =
+                    kern(self.xrow(i), self.xrow(j), &self.ls) + if u == v { p.noise } else { 0.0 };
             }
         }
         let inv = spd_inverse(&a, k);
@@ -257,7 +271,7 @@ impl Agent {
         if left.is_empty() || right.is_empty() {
             return None;
         }
-        let mut b = Agent::new(x, 0.0, self.err, self.d, self.m);
+        let mut b = Agent::new(x, 0.0, self.err, self.d, self.m, self.ls.clone());
         b.lo = self.lo.clone();
         b.hi = self.hi.clone();
         b.errsrc = self.errsrc;
@@ -266,6 +280,82 @@ impl Agent {
         self.reset_memory(&left, p);
         b.reset_memory(&right, p);
         Some(b)
+    }
+
+    /// Sensitivity learning: `adapt_steps` steps of gradient ascent on the log marginal likelihood of the memory
+    /// with respect to the log length scales, d/dθ_k = ½ tr((α αᵀ - K⁻¹) K ∘ Δ_k² / ℓ_k²), normalised by the
+    /// memory size and by max(1, |g|∞), clipped to [ℓ₀ / range, ℓ₀ range]. Then (zone_follows) the box is rescaled
+    /// about its centre by the same factor per dimension, and G is recomputed exactly.
+    pub fn adapt(&mut self, p: &Params) {
+        let (d, m) = (self.d, self.m);
+        let mut idx: Vec<usize> = (0..m).filter(|&j| self.valid[j]).collect();
+        idx.sort_by_key(|&j| self.age[j]);
+        let k = idx.len();
+        let mean = idx.iter().map(|&j| self.ys[j]).sum::<f64>() / k as f64;
+        let y: Vec<f64> = idx.iter().map(|&j| self.ys[j] - mean).collect();
+        let mut d2 = vec![0.0; k * k * d];
+        for (u, &i) in idx.iter().enumerate() {
+            for (v, &j) in idx.iter().enumerate() {
+                for c in 0..d {
+                    let t = self.xs[i * d + c] - self.xs[j * d + c];
+                    d2[(u * k + v) * d + c] = t * t;
+                }
+            }
+        }
+        let (lo, hi) = (
+            (p.length_scale / p.sensitivity_range).ln(),
+            (p.length_scale * p.sensitivity_range).ln(),
+        );
+        let old = self.ls.clone();
+        let mut th: Vec<f64> = self.ls.iter().map(|l| l.ln()).collect();
+        let mut kf = vec![0.0; k * k];
+        for _ in 0..p.adapt_steps {
+            let ls: Vec<f64> = th.iter().map(|t| t.exp()).collect();
+            let mut a = vec![0.0; k * k];
+            for u in 0..k {
+                for v in 0..k {
+                    let q: f64 = (0..d)
+                        .map(|c| d2[(u * k + v) * d + c] / (ls[c] * ls[c]))
+                        .sum();
+                    kf[u * k + v] = (-0.5 * q).exp();
+                    a[u * k + v] = kf[u * k + v] + if u == v { p.noise } else { 0.0 };
+                }
+            }
+            let g = spd_inverse(&a, k);
+            let al: Vec<f64> = (0..k)
+                .map(|u| (0..k).map(|v| g[u * k + v] * y[v]).sum())
+                .collect();
+            let mut grad = vec![0.0; d];
+            for u in 0..k {
+                for v in 0..k {
+                    let w = (al[u] * al[v] - g[u * k + v]) * kf[u * k + v];
+                    for c in 0..d {
+                        grad[c] += w * d2[(u * k + v) * d + c];
+                    }
+                }
+            }
+            let mut gmax: f64 = 1.0;
+            for c in 0..d {
+                grad[c] *= 0.5 / (ls[c] * ls[c]) / k as f64;
+                gmax = gmax.max(grad[c].abs());
+            }
+            for c in 0..d {
+                th[c] = (th[c] + p.adapt_rate * grad[c] / gmax).clamp(lo, hi);
+            }
+        }
+        self.ls = th.iter().map(|t| t.exp()).collect();
+        if p.zone_follows {
+            for c in 0..d {
+                let r = self.ls[c] / old[c];
+                let (mid, h) = (
+                    0.5 * (self.lo[c] + self.hi[c]),
+                    0.5 * (self.hi[c] - self.lo[c]) * r,
+                );
+                self.lo[c] = mid - h;
+                self.hi[c] = mid + h;
+            }
+        }
+        self.exact(p);
     }
 
     fn reset_memory(&mut self, pts: &[(Vec<f64>, f64)], p: &Params) {

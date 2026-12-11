@@ -44,6 +44,19 @@ for x, y in stream:
     m.learn_one(x, y, s); src.learn_one(x, y)
 ```
 
+## Batch use: learn, then predict
+
+For a fixed data set, learn the training rows (shuffled, `passes` times), then predict test rows without learning:
+
+```python
+S_train, S_test = my_source.predict(X_train), my_source.predict(X_test)     # or zeros: no source
+yhat, status, info = cl.fit_predict(X_train, Y_train, S_train, X_test, S_test,
+                                    Params(length_scale=1.0, radius=4.0, overflow="split", adapt_every=20),
+                                    backend="rust", passes=1, seed=0)
+```
+
+`numpy` and `rust` backends.
+
 ## Sources
 
 | source | use |
@@ -70,6 +83,11 @@ for x, y in stream:
 | `capacity` | maximum number of agents | when full, a new agent replaces the most critical |
 | `refresh` | exact recomputation period of each inverse | 1000 (no measurable drift without it in our tests) |
 | `max_active` | JAX only: agents evaluated per step | 4 to 16 |
+| `adapt_every` | learned sensitivity: adapt the length scales every k additions (0 = off) | 20; try it when inputs may be irrelevant |
+| `adapt_steps`, `adapt_rate` | gradient steps per adaptation, step on log scales | 5 and 0.3 |
+| `sensitivity_range` | learned scales stay within `length_scale` / r and × r | 20 |
+| `zone_follows` | the box stretches along dimensions the agent ignores | `True` |
+| `zone` | `"box"`, or `"kernel"` (elliptic zones, experimental, NumPy only) | `"box"` |
 
 Normalise inputs (and preferably targets) before use. Every length (`radius`, `length_scale`, `neighbourhood`)
 is in input units.

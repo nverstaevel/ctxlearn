@@ -24,7 +24,7 @@ When it does not, the source answers.
    - Agents take over only where their measured error is below the source's (criticality < 1).
    - With no useful agent the collective *is* the source, a safe default.
 
-**Documentation, examples and results: <https://nverstaevel.github.io/ctxlearn/>**
+**Documentation, examples and results: <https://nverstaevel.github.io/ctxlearn/>** · **[Live demo in your browser](https://nverstaevel.github.io/ctxlearn/demo/)**
 
 - The two formalisms, with what is proved (Lean 4) and what is not, are on
   [The two formalisms](https://nverstaevel.github.io/ctxlearn/formalisms/).

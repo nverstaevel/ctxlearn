@@ -18,7 +18,7 @@ fixes to the criticality (`errors_on_failure`, `neighbours_predict`) are not yet
 | heterogeneous function with axis-aligned regimes (4-D) | **strong**: −19 % error against a global kernel |
 | the same in 8-D, or 1-D functions with spikes and jumps | **weak**: the global kernel wins |
 | coordinating several sources online (SARCOS robot arm) | **strong**: beats the best weighted blend by 7 % |
-| abrupt concept drift (Friedman streams) | **strong on validation**: better than a window-refitted kernel, especially just after a drift; test below |
+| abrupt concept drift (Friedman streams) | **strong** (test): better than a window-refitted kernel (1.51 vs 1.67), and much faster recovery after the drift (2.21 vs 3.22) |
 | local or gradual drift | the window-refitted kernel stays ahead or equal |
 
 ## Concept drift: Friedman streams (Ikonomovska et al., 2011)
@@ -35,18 +35,29 @@ There are three kinds of drift:
 The reference online learners come from `river`: Hoeffding tree (FIMT-DD-like), adaptive Hoeffding tree (ADWIN),
 and AMRules.
 
-!!! info "Test measurement in progress"
-    The validation results are shown. The table will be completed with the test seeds when the measurement ends.
+Test seeds 10–14, measured once with the settings chosen on validation (mean ± standard error over 5 streams):
 
-| validation RMSE (noise floor 1.0) | local | abrupt | gradual |
+| test RMSE (noise floor 1.0) | local | abrupt | gradual |
 |---|---|---|---|
-| window-refitted kernel | **1.90** | 1.68 | 1.74 |
-| agents, sliding memory, linear source | 2.12 | **1.52** | 1.77 |
-| agents + window kernel as source | 2.27 | 1.60 | **1.73** |
-| agents that split instead of forgetting | 2.31 | 2.13 | 2.72 |
-| best `river` learner | 2.69 (tree) | 2.56 (adaptive tree) | 2.65 (tree) |
+| window-refitted kernel | **1.90** ± 0.00 | 1.67 ± 0.00 | 1.74 ± 0.01 |
+| agents, sliding memory, linear source | 2.18 ± 0.02 | **1.51** ± 0.02 | 1.77 ± 0.01 |
+| agents + window kernel as source | 2.30 ± 0.06 | 1.60 ± 0.05 | **1.73** ± 0.01 |
+| best `river` learner | 2.70 (tree) | 2.56 (adaptive tree) | 2.66 (adaptive tree) |
+| recursive least squares | 3.26 | 3.14 | 3.31 |
 
-Recovery error over the 2,000 examples after each abrupt drift: agents **2.10**, window kernel 3.22.
+Recovery, i.e. RMSE over the 2,000 examples after each drift:
+
+| test recovery RMSE | local | abrupt | gradual |
+|---|---|---|---|
+| window-refitted kernel | **2.35** | 3.22 | 3.33 |
+| agents, sliding memory, linear source | 2.63 | **2.21** ± 0.11 | 3.34 |
+| agents + window kernel as source | 2.73 | 2.23 | 3.50 |
+
+The test confirms validation. After an abrupt drift the agents recover much faster than a global model refitted on a
+window: the agents whose region changed fail, retract and are replaced, while the others keep their models. When
+the drift is local and expanding, the window kernel stays ahead. When it is gradual, the two are equal.
+These runs used the rules before the `errors_on_failure` and `neighbours_predict` options existed (the agents of
+`scripts/uci/agents_noyau.py` in the proof repository).
 
 ## UCI regression (fixed functions)
 
