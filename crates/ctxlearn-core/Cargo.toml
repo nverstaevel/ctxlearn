@@ -1,0 +1,17 @@
+[package]
+name = "ctxlearn"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description.workspace = true
+readme = "../../README.md"
+keywords = ["online-learning", "concept-drift", "gaussian-process", "multi-agent", "self-organisation"]
+categories = ["science", "algorithms"]
+
+[dependencies]
+rayon = { version = "1", optional = true }
+
+[features]
+default = ["parallel"]
+parallel = ["rayon"]

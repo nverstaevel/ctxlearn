@@ -1,0 +1,38 @@
+site_name: ctxlearn
+site_description: Self-organising kernel context agents (AMAS) for learning in changing environments and alongside source models
+site_url: https://nverstaevel.github.io/ctxlearn/
+repo_url: https://github.com/nverstaevel/ctxlearn
+repo_name: nverstaevel/ctxlearn
+edit_uri: edit/main/docs/
+theme:
+  name: material
+  features: [navigation.sections, navigation.top, content.code.copy, search.suggest]
+  palette:
+    - scheme: default
+      toggle: {icon: material/brightness-7, name: Dark mode}
+    - scheme: slate
+      toggle: {icon: material/brightness-4, name: Light mode}
+nav:
+  - Home: index.md
+  - Concepts: concepts.md
+  - The two formalisms: formalisms.md
+  - User guide: guide.md
+  - Examples: examples.md
+  - Results: results.md
+  - Proofs: proofs.md
+  - API: api.md
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc: {permalink: true}
+  - pymdownx.arithmatex: {generic: true}
+  - pymdownx.highlight
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+extra_javascript:
+  - javascripts/mathjax.js
+  - https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js

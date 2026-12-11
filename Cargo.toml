@@ -1,0 +1,14 @@
+[workspace]
+members = ["crates/ctxlearn-core", "crates/ctxlearn-py"]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0-dev.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/nverstaevel/ctxlearn"
+description = "Self-organising kernel context agents (AMAS) for learning in changing environments and alongside source models"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

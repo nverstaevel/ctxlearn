@@ -1,0 +1,30 @@
+[build-system]
+requires = ["maturin>=1.5,<2"]
+build-backend = "maturin"
+
+[project]
+name = "ctxlearn"
+description = "Self-organising kernel context agents (AMAS) for learning in changing environments and alongside source models"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT OR Apache-2.0" }
+dependencies = ["numpy>=1.22"]
+dynamic = ["version"]
+classifiers = [
+  "Programming Language :: Rust",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.optional-dependencies]
+jax = ["jax>=0.4.30"]
+test = ["pytest", "jax>=0.4.30"]
+
+[project.urls]
+Repository = "https://github.com/nverstaevel/ctxlearn"
+
+[tool.maturin]
+python-source = "python"
+module-name = "ctxlearn._core"
+manifest-path = "crates/ctxlearn-py/Cargo.toml"
+features = ["pyo3/extension-module"]
