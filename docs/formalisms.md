@@ -1,8 +1,8 @@
 # The two formalisms
 
 Both formalisms share the agents described in [Concepts](concepts.md). They differ in what is assumed about the
-world, and in what is guaranteed. Each statement's status is shown: **proved** (Lean 4, no `sorry`, see
-[Proofs](proofs.md)), or **planned**.
+world, and in what is guaranteed. Every statement below is **proved** in Lean 4 (no `sorry`, only Lean's standard axioms; see [Proofs](proofs.md)).
+Lean names are given in each row.
 
 !!! note "What the guarantees are, and are not"
     Every guarantee below is **structural**: memory, locality, recovery, never worse than the source when
@@ -31,11 +31,11 @@ where they have shown they do better.
 
 | | statement | status |
 |---|---|---|
-| B1 | **Safe default.** With no useful agent at \(x\), the prediction is the source's. An empty collective, or one whose agents all have criticality \(\ge 1\), *is* the source. | tested (`tests/test_parity.py::test_default_is_source`); proof planned |
-| B2 | **Never worse than the source, exact criticality.** Split the space into zones; if criticalities are the true losses there, the collective's loss in each zone is the minimum of the agent's and the source's. | planned |
-| B3 | **Estimated criticality.** If estimates are within \(\varepsilon\), the loss per zone exceeds that minimum by at most \(2\varepsilon\), and the bound is tight. This follows from `Couplage.choix_local`. | planned (lemma proved) |
-| B4 | **Several sources.** The same bound holds against the *best source per zone*, not the best global source. | planned |
-| B5 | **Free when the world is benign.** Where the source is already optimal, agents have \(c \ge 1 - \varepsilon\), stay silent, and cost at most \(2\varepsilon\). | planned |
+| B1 | **Safe default.** With no useful agent at \(x\), the prediction is the source's. An empty collective, or one whose agents all have criticality \(\ge 1\), *is* the source. | proved (`defaut_sur`, `vide_est_source`, `inutiles_est_source`); tested (`test_default_is_source`) |
+| B2 | **Never worse than the source, exact criticality.** Split the space into zones; if criticalities are the true losses there, the collective's loss in each zone is the minimum of the agent's and the source's. | proved (`perte_exacte`, `jamais_pire_exact`) |
+| B3 | **Estimated criticality.** If estimates are within \(\varepsilon\), the loss per zone exceeds that minimum by at most \(2\varepsilon\), and the bound is tight. This follows from `Couplage.choix_local`. | proved (`perte_approchee`, `jamais_pire_approche`); tight up to one unit with integer errors and the strict rule `err < errsrc` (`perte_approchee_serre`) |
+| B4 | **Several sources.** The same bound holds against the *best source per zone*, not the best global source. | proved (`plusieurs_sources`) |
+| B5 | **Free when the world is benign.** Where the source is already optimal, agents have \(c \ge 1 - \varepsilon\), stay silent, and cost at most \(2\varepsilon\). | proved (`prix_monde_sage`) |
 
 !!! warning "Measured: criticality is the weak point"
     B holds only if criticality is accurate. Two design choices break this, and both were found by measurement:
@@ -49,7 +49,7 @@ where they have shown they do better.
 
 | | statement | status |
 |---|---|---|
-| N1 | **Exact insertion** (bordered inverse / Schur complement): with \(G = (K+\sigma^2 I)^{-1}\), \(u = G k\) and \(s = 1 + \sigma^2 - k^\top u\), the block matrix \(\begin{pmatrix} G + uu^\top/s & -u/s \\ -u^\top/s & 1/s \end{pmatrix}\) is the inverse of the bordered matrix. | planned |
-| N2 | **Exact removal**: if \(\begin{pmatrix} e & f^\top \\ f & H\end{pmatrix}\) is the inverse of \(\begin{pmatrix} a & b^\top \\ b & C\end{pmatrix}\), then \(C^{-1} = H - ff^\top/e\). | planned |
-| N3 | One agent, box = whole space, memory \(\ge n\), no retraction: the collective *is* the global GP. | planned (holds for the partitioned variant: `ExpertsLocaux.un_agent_exact`) |
-| N4 | Without noise, the agent interpolates its memory; after recovery (A2), it interpolates the new concept. | planned |
+| N1 | **Exact insertion** (bordered inverse / Schur complement): with \(G = (K+\sigma^2 I)^{-1}\), \(u = G k\) and \(s = 1 + \sigma^2 - k^\top u\), the block matrix \(\begin{pmatrix} G + uu^\top/s & -u/s \\ -u^\top/s & 1/s \end{pmatrix}\) is the inverse of the bordered matrix. | proved in any commutative ring, without division: bordered matrix × proposed matrix \(= s I\) (`insertion_exacte`) |
+| N2 | **Exact removal**: if \(\begin{pmatrix} e & f^\top \\ f & H\end{pmatrix}\) is the inverse of \(\begin{pmatrix} a & b^\top \\ b & C\end{pmatrix}\), then \(C^{-1} = H - ff^\top/e\). | proved: \(C (eH - ff^\top) = e I\) (`retrait_exact`) |
+| N3 | One agent, box = whole space, memory \(\ge n\), no retraction: the collective *is* the global GP. | proved (`memoire_complete`, `un_agent_global`) |
+| N4 | Without noise, the agent interpolates its memory; after recovery (A2), it interpolates the new concept. | proved (`interpolation`) |
