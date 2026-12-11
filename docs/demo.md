@@ -32,6 +32,14 @@ process each, and criticality against the source.
    scale, holes would open, and agents would retract and extend endlessly (the error triples in our tests). The demo
    therefore uses `zone_follows=False`.
 
+   Even so, the error keeps **bouncing** on this world, with or without learned sensitivity. This is a limit of the
+   current rules, not of the demo. A new box (`radius` 0.12) is about as wide as a step, so it often straddles a
+   jump. An agent that straddles a jump has a high average error, so it tolerates large errors and retracts only
+   after a very bad one. Then a neighbour extends over the jump again. In the reference implementation, 40 % of the
+   squared error on this world comes from such agents. We tried three fixes, none of which removed the bounces:
+   forbidding extension over a point where the agent failed, judging errors against the GP's predictive variance,
+   and splitting agents whose memory is better explained by two models.
+
 ## What you are seeing
 
 | on screen | in the library |
