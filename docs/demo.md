@@ -27,7 +27,10 @@ process each, and criticality against the source.
    (about 0.3, for a noise of 0.05). Tick **learned sensitivity**: each agent now learns its own length scale from
    its memory, short near 0 and longer elsewhere (the range is shown under the plots). The error falls to the
    noise level. This is `adapt_every` in the library ([Concepts](concepts.md#learned-sensitivity)).
-6. Try the **steps** world: jumps, which a single smooth model blurs.
+6. Try the **steps** world: jumps, which a single smooth model blurs. Here the boxes must **not** follow the
+   learned scale. An agent that straddles a jump learns a very short scale to model it. If its box shrank with that
+   scale, holes would open, and agents would retract and extend endlessly (the error triples in our tests). The demo
+   therefore uses `zone_follows=False`.
 
 ## What you are seeing
 
@@ -40,6 +43,6 @@ process each, and criticality against the source.
 | strip *who answers* | `status`: blue 0 (covering agents), light blue 1 (neighbours), grey 2 (source) |
 
 Parameters: `radius=0.12`, `neighbourhood=0.03`, `tau=3`, `n_min=6`, `memory=30`, `length_scale=0.035`,
-`noise=0.01`, `capacity=60`, `overflow="forget"`, `adapt_every=10` when *learned sensitivity* is ticked, `neighbours_predict` on with the running mean as source and off
+`noise=0.01`, `capacity=60`, `overflow="forget"`, `adapt_every=10` and `zone_follows=False` when *learned sensitivity* is ticked, `neighbours_predict` on with the running mean as source and off
 with the model as source. The code is in
 [`docs/javascripts/demo.js`](https://github.com/nverstaevel/ctxlearn/blob/main/docs/javascripts/demo.js).

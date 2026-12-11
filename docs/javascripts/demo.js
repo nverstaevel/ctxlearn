@@ -92,11 +92,11 @@
       if (adaptOn && this.since >= P.adapt_every && this.n >= 2 * P.n_min) { this.since = 0; this.adapt(); }
     }
     // learned sensitivity (one input here: the agent's own length scale), as in reference._adapt:
-    // gradient ascent on the log marginal likelihood of its memory w.r.t. log(ls); the box follows.
+    // gradient ascent on the log marginal likelihood of its memory w.r.t. log(ls).
     adapt() {
       const n = this.n, mu = this.Y.reduce((a, b) => a + b, 0) / n, y = this.Y.map((v) => v - mu);
       const lo = Math.log(P.length_scale / P.sensitivity_range), hi = Math.log(P.length_scale * P.sensitivity_range);
-      let th = Math.log(this.ls); const old = this.ls;
+      let th = Math.log(this.ls);
       for (let s = 0; s < P.adapt_steps; s++) {
         const ls = Math.exp(th), Kf = new Float64Array(n * n), K = new Float64Array(n * n);
         for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { Kf[i * n + j] = kern(this.X[i], this.X[j], ls); K[i * n + j] = Kf[i * n + j] + (i === j ? P.noise : 0); }
@@ -107,9 +107,7 @@
         g *= 0.5 / (ls * ls) / n;
         th = Math.min(hi, Math.max(lo, th + P.adapt_rate * g / Math.max(1, Math.abs(g))));
       }
-      this.ls = Math.exp(th);
-      const r = this.ls / old, mid = 0.5 * (this.lo + this.hi), h = 0.5 * (this.hi - this.lo) * r;   // zone_follows
-      this.lo = mid - h; this.hi = mid + h; this.dirty = true;
+      this.ls = Math.exp(th); this.dirty = true;   // the box does not follow (zone_follows=False): see demo.md
     }
     useful() { return this.n >= P.n_min && this.err < this.errsrc; }
     crit() { return this.err / Math.max(this.errsrc, 1e-12); }
