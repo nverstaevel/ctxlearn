@@ -56,7 +56,7 @@ pub struct Params {
     pub sensitivity_range: f64,
     /// The box follows the learned sensitivity (stretched where the length scale grew).
     pub zone_follows: bool,
-    /// > 0: after each sensitivity adaptation, an agent whose memory is better explained by two models cut along
+    /// Above 0: after each sensitivity adaptation, an agent whose memory is better explained by two models cut along
     /// one dimension than by one (gain in log marginal likelihood per example above this) splits there: a hidden
     /// boundary becomes a zone boundary. 0: off.
     pub boundary_split: f64,
@@ -211,7 +211,11 @@ impl Collective {
         self.slots
             .iter()
             .enumerate()
-            .filter_map(|(i, a)| a.as_ref().filter(|a| !a.dormant && a.covers(x, margin)).map(|_| i))
+            .filter_map(|(i, a)| {
+                a.as_ref()
+                    .filter(|a| !a.dormant && a.covers(x, margin))
+                    .map(|_| i)
+            })
             .collect()
     }
 
@@ -219,7 +223,11 @@ impl Collective {
         self.slots
             .iter()
             .enumerate()
-            .filter_map(|(i, a)| a.as_ref().filter(|a| a.dormant && a.covers(x, 0.0)).map(|_| i))
+            .filter_map(|(i, a)| {
+                a.as_ref()
+                    .filter(|a| a.dormant && a.covers(x, 0.0))
+                    .map(|_| i)
+            })
             .collect()
     }
 
@@ -373,7 +381,9 @@ impl Collective {
         }
         for i in 0..self.slots.len() {
             let kill = match &self.slots[i] {
-                Some(a) => !a.dormant && a.n() >= 3 * p.n_min && a.err / a.errsrc.max(EPS) > p.destroy,
+                Some(a) => {
+                    !a.dormant && a.n() >= 3 * p.n_min && a.err / a.errsrc.max(EPS) > p.destroy
+                }
                 None => false,
             };
             if kill {

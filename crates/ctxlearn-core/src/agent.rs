@@ -188,7 +188,9 @@ impl Agent {
                 if l.len() < 2 * p.n_min || r.len() < 2 * p.n_min {
                     continue;
                 }
-                let gain = (Self::log_ml(&l, &ls2, p.noise) + Self::log_ml(&r, &ls2, p.noise) - whole) / n as f64;
+                let gain = (Self::log_ml(&l, &ls2, p.noise) + Self::log_ml(&r, &ls2, p.noise)
+                    - whole)
+                    / n as f64;
                 if best.is_none_or(|b| gain > b.2) {
                     best = Some((k, cut, gain));
                 }
@@ -223,7 +225,11 @@ impl Agent {
             return;
         }
         for k in 0..self.d {
-            let (mn, mx) = pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), q| (a.min(q.0[k]), b.max(q.0[k])));
+            let (mn, mx) = pts
+                .iter()
+                .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), q| {
+                    (a.min(q.0[k]), b.max(q.0[k]))
+                });
             let m = 0.05 * (mx - mn).max(1e-9);
             self.lo[k] = mn - m;
             self.hi[k] = mx + m;
@@ -233,7 +239,10 @@ impl Agent {
     fn points(&self) -> Vec<(Vec<f64>, f64)> {
         let mut order: Vec<usize> = (0..self.m).filter(|&j| self.valid[j]).collect();
         order.sort_by_key(|&j| self.age[j]);
-        order.iter().map(|&j| (self.xrow(j).to_vec(), self.ys[j])).collect()
+        order
+            .iter()
+            .map(|&j| (self.xrow(j).to_vec(), self.ys[j]))
+            .collect()
     }
 
     /// Gradient of the posterior mean at `x`: d f / d x_i = sum_j alpha_j k(x_j, x) (x_j,i - x_i) / l_i^2. Exact.

@@ -167,7 +167,11 @@ impl PyCollective {
             st.push(k);
             id.push(self.c.answering(&r));
         }
-        Ok((yh.into_pyarray(py), st.into_pyarray(py), id.into_pyarray(py)))
+        Ok((
+            yh.into_pyarray(py),
+            st.into_pyarray(py),
+            id.into_pyarray(py),
+        ))
     }
 
     /// The agents answering at one point x: (ids, weights summing to 1, values, gradients (k, d)). Empty when the
@@ -187,7 +191,8 @@ impl PyCollective {
         let k = out.len();
         let d = self.c.d;
         let g: Vec<f64> = out.iter().flat_map(|o| o.3.iter().copied()).collect();
-        let g2 = numpy::ndarray::Array2::from_shape_vec((k, d), g).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let g2 = numpy::ndarray::Array2::from_shape_vec((k, d), g)
+            .map_err(|e| PyValueError::new_err(e.to_string()))?;
         Ok((
             out.iter().map(|o| o.0).collect::<Vec<_>>().into_pyarray(py),
             out.iter().map(|o| o.1).collect::<Vec<_>>().into_pyarray(py),
@@ -202,7 +207,10 @@ impl PyCollective {
         py: Python<'py>,
         id: u64,
     ) -> PyResult<(Bound<'py, PyArray2<f64>>, Bound<'py, PyArray1<f64>>)> {
-        let a = self.c.agent(id).ok_or_else(|| PyValueError::new_err(format!("no living agent {id}")))?;
+        let a = self
+            .c
+            .agent(id)
+            .ok_or_else(|| PyValueError::new_err(format!("no living agent {id}")))?;
         let (xs, ys) = a.memory();
         let x2 = numpy::ndarray::Array2::from_shape_vec((ys.len(), self.c.d), xs)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
@@ -224,35 +232,138 @@ impl PyCollective {
                 .into_pyarray(py))
         };
         let out = PyDict::new(py);
-        out.set_item("id", agents.iter().map(|a| a.id).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item(
+            "id",
+            agents
+                .iter()
+                .map(|a| a.id)
+                .collect::<Vec<_>>()
+                .into_pyarray(py),
+        )?;
         out.set_item("lo", to2(mat(&|a| &a.lo))?)?;
         out.set_item("hi", to2(mat(&|a| &a.hi))?)?;
         out.set_item("ls", to2(mat(&|a| &a.ls))?)?;
-        out.set_item("err", agents.iter().map(|a| a.err).collect::<Vec<_>>().into_pyarray(py))?;
-        out.set_item("errsrc", agents.iter().map(|a| a.errsrc).collect::<Vec<_>>().into_pyarray(py))?;
-        out.set_item("n", agents.iter().map(|a| a.n() as u64).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item(
+            "err",
+            agents
+                .iter()
+                .map(|a| a.err)
+                .collect::<Vec<_>>()
+                .into_pyarray(py),
+        )?;
+        out.set_item(
+            "errsrc",
+            agents
+                .iter()
+                .map(|a| a.errsrc)
+                .collect::<Vec<_>>()
+                .into_pyarray(py),
+        )?;
+        out.set_item(
+            "n",
+            agents
+                .iter()
+                .map(|a| a.n() as u64)
+                .collect::<Vec<_>>()
+                .into_pyarray(py),
+        )?;
         out.set_item(
             "useful",
-            agents.iter().map(|a| self.c.is_useful(a)).collect::<Vec<_>>().into_pyarray(py),
+            agents
+                .iter()
+                .map(|a| self.c.is_useful(a))
+                .collect::<Vec<_>>()
+                .into_pyarray(py),
         )?;
         out.set_item(
             "retractions",
-            agents.iter().map(|a| a.retractions as u64).collect::<Vec<_>>().into_pyarray(py),
+            agents
+                .iter()
+                .map(|a| a.retractions as u64)
+                .collect::<Vec<_>>()
+                .into_pyarray(py),
         )?;
         out.set_item(
             "extensions",
-            agents.iter().map(|a| a.extensions as u64).collect::<Vec<_>>().into_pyarray(py),
+            agents
+                .iter()
+                .map(|a| a.extensions as u64)
+                .collect::<Vec<_>>()
+                .into_pyarray(py),
         )?;
-        out.set_item("born", agents.iter().map(|a| a.born as u64).collect::<Vec<_>>().into_pyarray(py))?;
-        out.set_item("parent", agents.iter().map(|a| a.parent).collect::<Vec<_>>().into_pyarray(py))?;
-        out.set_item("seen", agents.iter().map(|a| a.seen).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item(
+            "born",
+            agents
+                .iter()
+                .map(|a| a.born as u64)
+                .collect::<Vec<_>>()
+                .into_pyarray(py),
+        )?;
+        out.set_item(
+            "parent",
+            agents
+                .iter()
+                .map(|a| a.parent)
+                .collect::<Vec<_>>()
+                .into_pyarray(py),
+        )?;
+        out.set_item(
+            "seen",
+            agents
+                .iter()
+                .map(|a| a.seen)
+                .collect::<Vec<_>>()
+                .into_pyarray(py),
+        )?;
         out.set_item("t", self.c.t)?;
-        out.set_item("dormant", agents.iter().map(|a| a.dormant).collect::<Vec<_>>().into_pyarray(py))?;
-        out.set_item("conflict", agents.iter().map(|a| a.fail).collect::<Vec<_>>().into_pyarray(py))?;
-        out.set_item("err_ref", agents.iter().map(|a| a.err_ref).collect::<Vec<_>>().into_pyarray(py))?;
-        out.set_item("dormancies", agents.iter().map(|a| a.dormancies as u64).collect::<Vec<_>>().into_pyarray(py))?;
-        out.set_item("wakes", agents.iter().map(|a| a.wakes as u64).collect::<Vec<_>>().into_pyarray(py))?;
-        out.set_item("last_active", agents.iter().map(|a| a.last_active as u64).collect::<Vec<_>>().into_pyarray(py))?;
+        out.set_item(
+            "dormant",
+            agents
+                .iter()
+                .map(|a| a.dormant)
+                .collect::<Vec<_>>()
+                .into_pyarray(py),
+        )?;
+        out.set_item(
+            "conflict",
+            agents
+                .iter()
+                .map(|a| a.fail)
+                .collect::<Vec<_>>()
+                .into_pyarray(py),
+        )?;
+        out.set_item(
+            "err_ref",
+            agents
+                .iter()
+                .map(|a| a.err_ref)
+                .collect::<Vec<_>>()
+                .into_pyarray(py),
+        )?;
+        out.set_item(
+            "dormancies",
+            agents
+                .iter()
+                .map(|a| a.dormancies as u64)
+                .collect::<Vec<_>>()
+                .into_pyarray(py),
+        )?;
+        out.set_item(
+            "wakes",
+            agents
+                .iter()
+                .map(|a| a.wakes as u64)
+                .collect::<Vec<_>>()
+                .into_pyarray(py),
+        )?;
+        out.set_item(
+            "last_active",
+            agents
+                .iter()
+                .map(|a| a.last_active as u64)
+                .collect::<Vec<_>>()
+                .into_pyarray(py),
+        )?;
         out.set_item("boundary_splits", self.c.boundary_splits)?;
         let i = self.c.info();
         out.set_item("created", i.created)?;
