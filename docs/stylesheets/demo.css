@@ -14,3 +14,10 @@
 #ctx-demo .ctxd-sw { display: inline-block; width: .8em; height: .8em; border-radius: 2px; margin-right: .3em; vertical-align: middle; }
 #ctx-demo .ctxd-rulebox { font-size: .72rem; margin-top: .5em; }
 #ctx-demo .ctxd-rule { border-left: 6px solid; padding: .1em .6em; margin: .15em 0; }
+#ctx-tree-demo { margin: 1em 0 1.5em; }
+#ctx-tree-demo .ctxt-row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
+#ctx-tree-demo canvas { display: block; }
+#ctx-tree-demo .ctxt-rules { font-size: .72rem; margin-top: .4em; }
+#ctx-tree-demo .ctxd-rule { border-left: 6px solid; padding: .1em .6em; margin: .15em 0; }
+#ctx-tree-demo .ctxt-truth { color: var(--md-default-fg-color--light); }
+#ctx-tree-demo .ctxt-stats { font-size: .72rem; }

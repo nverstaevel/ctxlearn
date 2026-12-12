@@ -65,6 +65,54 @@ process each, and criticality against the source.
    about three seconds later. The demo uses a faster conflict rate (0.05) than the library default (0.02), so that
    agents fall asleep and wake within the few seconds a visitor waits.
 
+## A tree of rules, live, in two dimensions
+
+<div id="ctx-tree-demo"></div>
+
+Here the agents learn a function of two inputs with three regimes:
+
+- **A** (left half): \(y\) depends on \(x_1\) only;
+- **B** (lower right): \(y\) depends on \(x_0\) only;
+- **C** (upper right): \(y\) depends on both.
+
+Each agent has a box, a memory of 40 examples and a Gaussian process with **one learned length scale per input**.
+Its sensitivities say which inputs matter where it is. The map shows who answers at each place: the colour of
+its family, and an opacity that rises with its confidence. The thin grey rectangles are the useful agents' boxes.
+
+Every second, the organisation is merged into a **tree of rules**, as `ctxlearn.inspect.distill_tree` does:
+
+1. Points are labelled by the **family** of the agent that weighs most there. Families group agents with similar
+   sensitivities and, with half the weight, a similar output level (k-means, 3 families).
+2. Each point weighs 0.05 + that agent's **confidence**, 1 − √(err / err of the source). Reliable agents decide
+   where the cuts go.
+3. A classification tree with at most *Leaves* leaves is fitted to these labels. Its cuts are the black lines on the
+   map, and its diagram is drawn on the right.
+4. Each leaf gives its rule (the path, then the inputs \(y\) depends on) and its **uncertainty**:
+    - the inputs, read from the sensitivities of the agents of the leaf's main family;
+    - its confidence (the fill);
+    - its typical error, in output units;
+    - its purity, that is, whether one rule describes the whole leaf (dashed when below 0.7);
+    - its share of points.
+
+Under the plots, each rule is checked against the truth: the leaf's main regime and the inputs it really depends
+on.
+
+**Try this:**
+
+1. **Let it learn** for twenty seconds, with 3 leaves. The cuts settle on the true boundaries (red dashes),
+   \(x_0 = 0.5\) then \(x_1 = 0.4\). Each leaf names the right inputs.
+2. **Add leaves** (4, 6, 8). The tree goes on cutting only where the mechanism changes. Small leaves at the borders
+   show up with a lower confidence or purity.
+3. **Untick *weight by the agents' quality*.** Points answered by unreliable agents now count as much as the
+   others. Here the change is small. On the larger system of [Reading the organisation](inspect.md), weighting
+   gained at most 0.03 of ARI.
+4. Choose the **oblique boundary**. A tree cuts along the axes, so it renders the B | C boundary as a staircase.
+   The leaves at the staircase tend to have a lower confidence, a higher error or a lower purity: the uncertainty
+   points at where the rules are approximate. It does not catch every wrong rule. A leaf can be pure and confident
+   while its main regime covers only 80 % of it.
+5. **Change regime A.** The agents of the left half fail, retract and are replaced. During the change, the left
+   leaf's confidence drops, then the tree recovers it.
+
 ## What you are seeing
 
 | on screen | in the library |
