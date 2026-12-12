@@ -1,5 +1,36 @@
 //! Minimal dense linear algebra (no dependency): inverse of a symmetric positive definite matrix.
 
+/// Log marginal likelihood of a zero-mean GP with kernel matrix `a` (row-major `n x n`, noise included) for `y`:
+/// -1/2 y^T a^-1 y - sum log diag L - n/2 log 2 pi, with a = L L^T.
+pub fn gp_log_ml(a: &[f64], y: &[f64], n: usize) -> f64 {
+    let mut l = vec![0.0; n * n];
+    for i in 0..n {
+        for j in 0..=i {
+            let mut s = a[i * n + j];
+            for k in 0..j {
+                s -= l[i * n + k] * l[j * n + k];
+            }
+            if i == j {
+                l[i * n + i] = s.max(1e-300).sqrt();
+            } else {
+                l[i * n + j] = s / l[j * n + j];
+            }
+        }
+    }
+    // solve L z = y; then y^T a^-1 y = |z|^2
+    let mut z = vec![0.0; n];
+    for i in 0..n {
+        let mut s = y[i];
+        for k in 0..i {
+            s -= l[i * n + k] * z[k];
+        }
+        z[i] = s / l[i * n + i];
+    }
+    let quad: f64 = z.iter().map(|v| v * v).sum();
+    let logdet: f64 = (0..n).map(|i| l[i * n + i].ln()).sum();
+    -0.5 * quad - logdet - 0.5 * n as f64 * (2.0 * std::f64::consts::PI).ln()
+}
+
 /// Inverse of the SPD matrix `a` (row-major `n x n`) by Cholesky factorisation.
 pub fn spd_inverse(a: &[f64], n: usize) -> Vec<f64> {
     // a = L L^T

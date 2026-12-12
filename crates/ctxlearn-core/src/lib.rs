@@ -13,7 +13,7 @@
 //! # let _ = yhat;
 //! ```
 
-mod agent;
+pub mod agent;
 mod linalg;
 
 pub use agent::Agent;
@@ -56,6 +56,17 @@ pub struct Params {
     pub sensitivity_range: f64,
     /// The box follows the learned sensitivity (stretched where the length scale grew).
     pub zone_follows: bool,
+    /// > 0: after each sensitivity adaptation, an agent whose memory is better explained by two models cut along
+    /// one dimension than by one (gain in log marginal likelihood per example above this) splits there: a hidden
+    /// boundary becomes a zone boundary. 0: off.
+    pub boundary_split: f64,
+    /// Agents in lasting conflict with their zone go dormant instead of relearning in place, and wake up when
+    /// their model fits again (memory of regimes).
+    pub dormancy: bool,
+    /// Conflict criticality above which an agent goes dormant, its rate, and the level below which it wakes up.
+    pub conflict: f64,
+    pub conflict_rate: f64,
+    pub wake: f64,
 }
 
 impl Default for Params {
@@ -80,6 +91,11 @@ impl Default for Params {
             adapt_rate: 0.3,
             sensitivity_range: 20.0,
             zone_follows: true,
+            boundary_split: 0.0,
+            dormancy: false,
+            conflict: 0.3,
+            conflict_rate: 0.02,
+            wake: 0.1,
         }
     }
 }
@@ -101,6 +117,10 @@ pub struct Collective {
     pub created: usize,
     pub destroyed: usize,
     pub splits: usize,
+    pub boundary_splits: usize,
+    /// Examples learned so far (the collective's clock, for introspection).
+    pub t: usize,
+    next_id: u64,
 }
 
 impl Collective {
@@ -113,19 +133,119 @@ impl Collective {
             created: 0,
             destroyed: 0,
             splits: 0,
+            boundary_splits: 0,
+            t: 0,
+            next_id: 1,
         }
+    }
+
+    /// Id of the agent with the largest weight among those that would answer at `x` (covering useful agents,
+    /// then useful neighbours if `neighbours_predict`), or 0 when the source answers. Introspection only.
+    pub fn answering(&self, x: &[f64]) -> u64 {
+        let stages: &[f64] = if self.p.neighbours_predict {
+            &[0.0, self.p.neighbourhood]
+        } else {
+            &[0.0]
+        };
+        for &margin in stages {
+            let mut best: Option<(u64, f64)> = None;
+            for i in self.covering(x, margin) {
+                let a = self.slots[i].as_ref().unwrap();
+                if self.useful(a) && best.is_none_or(|(_, e)| a.err < e) {
+                    best = Some((a.id, a.err));
+                }
+            }
+            if let Some((id, _)) = best {
+                return id;
+            }
+        }
+        0
+    }
+
+    /// The agents that answer at `x`, as (id, weight, value, gradient): the prediction is the weighted mean of the
+    /// values, so its gradient is the weighted mean of the gradients (weights are constant inside the boxes).
+    /// Empty when the source answers. Same stages as `predict_one`.
+    pub fn explain(&mut self, x: &[f64]) -> Vec<(u64, f64, f64, Vec<f64>)> {
+        let stages: Vec<f64> = if self.p.neighbours_predict {
+            vec![0.0, self.p.neighbourhood]
+        } else {
+            vec![0.0]
+        };
+        let p = self.p.clone();
+        for margin in stages {
+            let idx: Vec<usize> = self
+                .covering(x, margin)
+                .into_iter()
+                .filter(|&i| self.useful(self.slots[i].as_ref().unwrap()))
+                .collect();
+            if !idx.is_empty() {
+                let mut out: Vec<(u64, f64, f64, Vec<f64>)> = idx
+                    .into_iter()
+                    .map(|i| {
+                        let a = self.slots[i].as_mut().unwrap();
+                        let w = 1.0 / a.err.max(EPS);
+                        (a.id, w, a.predict(x, &p), a.gradient(x, &p))
+                    })
+                    .collect();
+                let tot: f64 = out.iter().map(|o| o.1).sum();
+                for o in out.iter_mut() {
+                    o.1 /= tot;
+                }
+                return out;
+            }
+        }
+        Vec::new()
+    }
+
+    /// The living agent with this id, if any.
+    pub fn agent(&self, id: u64) -> Option<&Agent> {
+        self.slots.iter().flatten().find(|a| a.id == id)
+    }
+
+    /// Whether agent `a` is useful (has seen `n_min` examples and beats the source where it lives).
+    pub fn is_useful(&self, a: &Agent) -> bool {
+        self.useful(a)
     }
 
     fn covering(&self, x: &[f64], margin: f64) -> Vec<usize> {
         self.slots
             .iter()
             .enumerate()
-            .filter_map(|(i, a)| a.as_ref().filter(|a| a.covers(x, margin)).map(|_| i))
+            .filter_map(|(i, a)| a.as_ref().filter(|a| !a.dormant && a.covers(x, margin)).map(|_| i))
             .collect()
     }
 
+    fn covering_dormant(&self, x: &[f64]) -> Vec<usize> {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, a)| a.as_ref().filter(|a| a.dormant && a.covers(x, 0.0)).map(|_| i))
+            .collect()
+    }
+
+    /// A slot for a new agent: a free one, else (with dormancy) the one of the agent dormant for the longest time.
+    fn free_slot(&mut self) -> Option<usize> {
+        if let Some(k) = self.slots.iter().position(|a| a.is_none()) {
+            return Some(k);
+        }
+        if self.p.dormancy {
+            let k = self
+                .slots
+                .iter()
+                .enumerate()
+                .filter_map(|(i, a)| a.as_ref().filter(|a| a.dormant).map(|a| (i, a.last_active)))
+                .min_by_key(|&(_, t)| t)
+                .map(|(i, _)| i);
+            if k.is_some() {
+                self.destroyed += 1;
+            }
+            return k;
+        }
+        None
+    }
+
     fn useful(&self, a: &Agent) -> bool {
-        a.n() >= self.p.n_min && a.err < a.errsrc
+        !a.dormant && a.n() >= self.p.n_min && a.err < a.errsrc
     }
 
     /// Prediction and status: 0 covering agents, 1 neighbours, 2 source (fallback).
@@ -158,16 +278,57 @@ impl Collective {
     /// Learn one example; `s` is the source prediction at `x`, made before learning.
     pub fn learn_one(&mut self, x: &[f64], y: f64, s: f64) {
         let p = self.p.clone();
+        self.t += 1;
         let es = (y - s) * (y - s);
         let eta = p.ema;
         let tau2 = p.tau * p.tau;
+        if p.dormancy {
+            // dormant agents listen to their zone; their conflict criticality decays when their model fits again
+            for i in self.covering_dormant(x) {
+                let t = self.t;
+                let a = self.slots[i].as_mut().unwrap();
+                let f = a.predict(x, &p);
+                let ind = ((y - f) * (y - f) > tau2 * a.err_ref) as u8 as f64;
+                a.fail = (1.0 - p.conflict_rate) * a.fail + p.conflict_rate * ind;
+                if a.fail < p.wake {
+                    a.dormant = false;
+                    a.fail = 0.0;
+                    a.wakes += 1;
+                    a.last_active = t;
+                }
+            }
+        }
         let cov = self.covering(x, 0.0);
         if !cov.is_empty() {
-            for i in cov {
+            let mut slept = 0;
+            for &i in &cov {
                 let a = self.slots[i].as_mut().unwrap();
                 let f = a.predict(x, &p);
                 let e2 = (y - f) * (y - f);
-                if a.n() >= p.n_min && e2 > tau2 * a.err {
+                if p.dormancy && a.n() >= p.n_min {
+                    let ind = (e2 > tau2 * a.err_ref) as u8 as f64;
+                    a.fail = (1.0 - p.conflict_rate) * a.fail + p.conflict_rate * ind;
+                    if ind == 0.0 {
+                        a.err_ref = (1.0 - eta) * a.err_ref + eta * e2;
+                    }
+                    if a.fail > p.conflict {
+                        // lasting conflict: the regime here has changed; keep the knowledge, step aside
+                        a.dormant = true;
+                        a.zone_to_memory();
+                        a.fail = 1.0;
+                        a.dormancies += 1;
+                        slept += 1;
+                        continue;
+                    }
+                }
+                // with dormancy, a failure while the conflict is building signals a change, not a boundary
+                let changing = p.dormancy && a.fail > 0.5 * p.conflict;
+                if a.n() >= p.n_min && e2 > tau2 * a.err && changing {
+                    if p.errors_on_failure {
+                        a.err = (1.0 - eta) * a.err + eta * e2;
+                        a.errsrc = (1.0 - eta) * a.errsrc + eta * es;
+                    }
+                } else if a.n() >= p.n_min && e2 > tau2 * a.err {
                     if p.errors_on_failure {
                         a.err = (1.0 - eta) * a.err + eta * e2;
                         a.errsrc = (1.0 - eta) * a.errsrc + eta * es;
@@ -179,8 +340,14 @@ impl Collective {
                 } else {
                     a.err = (1.0 - eta) * a.err + eta * e2;
                     a.errsrc = (1.0 - eta) * a.errsrc + eta * es;
-                    self.add(i, x, y);
+                    if !changing {
+                        // while the conflict builds, the agent stops learning: its memory stays its regime's
+                        self.add(i, x, y);
+                    }
                 }
+            }
+            if slept > 0 && self.covering(x, 0.0).is_empty() {
+                self.create(x, y, es);
             }
         } else {
             let nb = self.covering(x, p.neighbourhood);
@@ -206,7 +373,7 @@ impl Collective {
         }
         for i in 0..self.slots.len() {
             let kill = match &self.slots[i] {
-                Some(a) => a.n() >= 3 * p.n_min && a.err / a.errsrc.max(EPS) > p.destroy,
+                Some(a) => !a.dormant && a.n() >= 3 * p.n_min && a.err / a.errsrc.max(EPS) > p.destroy,
                 None => false,
             };
             if kill {
@@ -217,13 +384,19 @@ impl Collective {
     }
 
     fn add(&mut self, i: usize, x: &[f64], y: f64) {
+        let t = self.t;
         self.slots[i].as_mut().unwrap().since += 1;
+        self.slots[i].as_mut().unwrap().last_active = t;
         let full = self.slots[i].as_ref().unwrap().n() >= self.p.memory;
         let mut done = false;
         if full && self.p.overflow == Overflow::Split {
             if let Some(k) = self.slots.iter().position(|a| a.is_none()) {
                 let a = self.slots[i].as_mut().unwrap();
-                if let Some(b) = a.split_with(x, y, &self.p) {
+                if let Some(mut b) = a.split_with(x, y, &self.p) {
+                    b.parent = a.id;
+                    b.born = self.t;
+                    b.id = self.next_id;
+                    self.next_id += 1;
                     self.slots[k] = Some(b);
                     self.splits += 1;
                     done = true;
@@ -238,11 +411,32 @@ impl Collective {
         if p.adapt_every > 0 && a.since >= p.adapt_every && a.n() >= 2 * p.n_min {
             a.since = 0;
             a.adapt(&p);
+            if p.boundary_split > 0.0 {
+                if let Some((k, cut, gain)) = a.hidden_boundary(&p) {
+                    if gain > p.boundary_split {
+                        // a refinement only takes a free slot: it never evicts a remembered regime
+                        if let Some(s) = self.slots.iter().position(|a| a.is_none()) {
+                            if s != i {
+                                let a = self.slots[i].as_mut().unwrap();
+                                let mut b = a.split_at(k, cut, &p);
+                                b.parent = a.id;
+                                b.born = t;
+                                b.last_active = t;
+                                b.id = self.next_id;
+                                self.next_id += 1;
+                                self.slots[s] = Some(b);
+                                self.splits += 1;
+                                self.boundary_splits += 1;
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
     fn create(&mut self, x: &[f64], y: f64, es: f64) {
-        let k = match self.slots.iter().position(|a| a.is_none()) {
+        let k = match self.free_slot() {
             Some(k) => k,
             None => {
                 let mut k = 0;
@@ -270,6 +464,10 @@ impl Collective {
             vec![p.length_scale; self.d],
         );
         a.insert(x, y, &p);
+        a.born = self.t;
+        a.last_active = self.t;
+        a.id = self.next_id;
+        self.next_id += 1;
         self.slots[k] = Some(a);
         self.created += 1;
     }

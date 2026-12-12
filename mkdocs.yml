@@ -16,6 +16,7 @@ nav:
   - Home: index.md
   - Live demo: demo.md
   - Concepts: concepts.md
+  - Reading the organisation: inspect.md
   - The two formalisms: formalisms.md
   - User guide: guide.md
   - Examples: examples.md

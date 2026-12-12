@@ -41,6 +41,18 @@ class Params:
         adapt_steps, adapt_rate  gradient steps per adaptation and step size on log length scales.
         sensitivity_range  length scales stay within [length_scale / range, length_scale * range].
         zone_follows  the zone is stretched along dimensions whose length scale grew (and shrunk along the others).
+    Organisation for understanding (Rust engine only; off by default)
+        boundary_split  > 0: after each sensitivity adaptation, an agent tests whether two models cut along one
+                      dimension explain its memory better than one (gain in log marginal likelihood per example
+                      above this value). If so it splits there: a jump its model was absorbing with a short length
+                      scale becomes a zone boundary, so that zones say where regimes are and sensitivities what each
+                      regime depends on. 0: off.
+        dormancy      an agent in lasting conflict with its zone (conflict criticality above `conflict`) goes dormant
+                      instead of relearning in place: it stops answering and learning, keeps its memory, and wakes up
+                      when its model fits the zone again (conflict criticality below `wake`). A new agent takes the
+                      zone meanwhile. Regime changes leave a trace, and returning regimes are recognised.
+        conflict, conflict_rate, wake  conflict criticality = moving average (rate `conflict_rate`) of the indicator
+                      (y - f(x))^2 > tau^2 err_ref, where err_ref averages the squared error of accepted examples.
         refresh       exact recomputation of the inverse every `refresh` incremental updates (rounding control).
     JAX only
         max_active    at most this many agents (covering or neighbouring x) are evaluated per step; beyond it the
@@ -67,6 +79,11 @@ class Params:
     max_active: int = 16
     errors_on_failure: bool = True
     neighbours_predict: bool = True
+    boundary_split: float = 0.0
+    dormancy: bool = False
+    conflict: float = 0.3
+    conflict_rate: float = 0.02
+    wake: float = 0.1
 
     def __post_init__(self):
         if self.zone not in ("box", "kernel"):

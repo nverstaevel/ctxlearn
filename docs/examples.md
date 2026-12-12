@@ -15,6 +15,7 @@ in seconds with the Rust engine and produces the figure shown.
 | [02: a model with a blind spot](#02-a-physical-model-with-a-blind-spot) | agents correct a model only where it is wrong | B |
 | [03: many streams at once](#03-many-streams-at-once-jax) | one compiled JAX program over many seeds | – |
 | [04: learned sensitivity](#04-learned-sensitivity-which-inputs-matter) | each agent finds which inputs matter where it lives | – |
+| [05: reading the organisation](inspect.md) | rules, who answers where, exact local gradients against KernelSHAP, the life of the organisation | – |
 
 ## 01: a world that changes, locally then globally
 

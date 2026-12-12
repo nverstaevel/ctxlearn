@@ -87,3 +87,18 @@ def test_fit_predict_parity():
     a = cl.fit_predict(X[:400], Y[:400], S[:400], X[400:], S[400:], p, backend="numpy", passes=2)
     b = cl.fit_predict(X[:400], Y[:400], S[:400], X[400:], S[400:], p, backend="rust", passes=2)
     assert a[2] == b[2] and (a[1] == b[1]).all() and np.allclose(a[0], b[0], atol=1e-6)
+
+
+def test_collective_matches_prequential_and_snapshots():
+    """The live Collective, fed in chunks, gives exactly the prequential run; snapshots are consistent."""
+    if "rust" not in cl.backends():
+        pytest.skip("rust backend not built")
+    r = np.random.default_rng(3); X = r.uniform(0, 1, (1500, 3)); Y = np.sin(6 * X[:, 0]) + 0.1 * r.normal(size=1500)
+    S = np.zeros(1500); p = cl.Params(radius=0.3, length_scale=0.2, memory=40, adapt_every=10, zone_follows=False)
+    y1, s1, _ = cl.prequential(X, Y, S, p, backend="rust")
+    c = cl.Collective(3, p); parts = [c.learn(X[a:a + 500], Y[a:a + 500], S[a:a + 500]) for a in (0, 500, 1000)]
+    assert np.array_equal(np.concatenate([q[0] for q in parts]), y1) and np.array_equal(np.concatenate([q[1] for q in parts]), s1)
+    o = c.snapshot(); k = len(o["id"])
+    assert o["lo"].shape == (k, 3) and o["ls"].shape == (k, 3) and len(set(o["id"].tolist())) == k and (o["id"] > 0).all()
+    _, st, who = c.predict(X[:200], S[:200])
+    assert ((who == 0) == (st == 2)).all() and set(who[who > 0].tolist()) <= set(o["id"][o["useful"]].tolist())

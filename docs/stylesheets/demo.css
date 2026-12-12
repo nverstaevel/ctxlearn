@@ -8,3 +8,9 @@
 .ctxd-legend { display: flex; flex-wrap: wrap; gap: .3em 1.1em; font-size: .68rem; color: var(--md-default-fg-color--light); margin: .3em 0; }
 .ctxd-legend i { display: inline-block; width: 14px; height: 3px; vertical-align: middle; margin-right: .35em; border-radius: 2px; }
 .ctxd-stats { font-size: .68rem; color: var(--md-default-fg-color--light); margin-top: .3em; line-height: 1.5; }
+#ctx-demo .ctxd-explain { font-size: .72rem; min-height: 9.5em; margin: .3em 0; }
+#ctx-demo table.ctxd-card { font-size: .68rem; margin: .3em 0; }
+#ctx-demo table.ctxd-card td, #ctx-demo table.ctxd-card th { padding: .15em .5em; }
+#ctx-demo .ctxd-sw { display: inline-block; width: .8em; height: .8em; border-radius: 2px; margin-right: .3em; vertical-align: middle; }
+#ctx-demo .ctxd-rulebox { font-size: .72rem; margin-top: .5em; }
+#ctx-demo .ctxd-rule { border-left: 6px solid; padding: .1em .6em; margin: .15em 0; }

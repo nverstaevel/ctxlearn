@@ -35,6 +35,8 @@ class RecursiveLinear:
     def learn_one(self, x, y):
         a = np.r_[x, 1.0]; Pa = self.P @ a; k = Pa / (self.lam + a @ Pa)
         self.w += k * (y - a @ self.w); self.P = (self.P - np.outer(k, Pa)) / self.lam
+        self.P = 0.5 * (self.P + self.P.T)   # without this, round-off makes P indefinite and the forgetting
+                                             # (lam < 1) amplifies it: the source diverges after ~1e4 steps
 
 
 class WindowKernel:

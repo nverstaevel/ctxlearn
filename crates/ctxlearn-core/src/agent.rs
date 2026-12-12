@@ -1,7 +1,7 @@
 //! One context agent: a box, a memory of at most `memory` examples kept in slots, and the inverse
 //! `G = (K + noise I)^-1` of its kernel matrix, masked on free slots (identity there), updated in O(M^2).
 
-use crate::linalg::spd_inverse;
+use crate::linalg::{gp_log_ml, spd_inverse};
 use crate::{Params, EPS};
 
 pub struct Agent {
@@ -13,6 +13,26 @@ pub struct Agent {
     pub ls: Vec<f64>,
     /// Examples added since the last adaptation of `ls`.
     pub since: usize,
+    /// Birth number, unique within a collective (set by the collective; 0 before).
+    pub id: u64,
+    /// Number of retractions and extensions the agent has undergone (introspection).
+    pub retractions: usize,
+    pub extensions: usize,
+    /// Step of birth, id of the agent it was split from (0 = none), examples it has learned in all (introspection).
+    pub born: usize,
+    pub parent: u64,
+    pub seen: u64,
+    /// Dormancy (memory of a regime that stopped): a dormant agent neither answers nor learns; it keeps its
+    /// memory and listens to its zone, and wakes up when its model fits again.
+    pub dormant: bool,
+    /// Moving average of the conflict indicator (y - f(x))^2 > tau^2 err_ref: the agent's conflict criticality.
+    pub fail: f64,
+    /// Reference competence: moving average of the squared error over accepted examples only.
+    pub err_ref: f64,
+    pub dormancies: usize,
+    pub wakes: usize,
+    /// Last step at which the agent was active (learned or woke up).
+    pub last_active: usize,
     d: usize,
     m: usize,
     xs: Vec<f64>,     // (m, d)
@@ -52,6 +72,18 @@ impl Agent {
             errsrc: es,
             ls,
             since: 0,
+            id: 0,
+            retractions: 0,
+            extensions: 0,
+            born: 0,
+            parent: 0,
+            seen: 0,
+            dormant: false,
+            fail: 0.0,
+            err_ref: es,
+            dormancies: 0,
+            wakes: 0,
+            last_active: 0,
             d,
             m,
             xs: vec![0.0; m * d],
@@ -114,6 +146,122 @@ impl Agent {
         v
     }
 
+    fn log_ml(pts: &[(Vec<f64>, f64)], ls: &[f64], noise: f64) -> f64 {
+        let n = pts.len();
+        let mean = pts.iter().map(|q| q.1).sum::<f64>() / n as f64;
+        let y: Vec<f64> = pts.iter().map(|q| q.1 - mean).collect();
+        let mut a = vec![0.0; n * n];
+        for i in 0..n {
+            for j in 0..=i {
+                let v = kern(&pts[i].0, &pts[j].0, ls) + if i == j { noise } else { 0.0 };
+                a[i * n + j] = v;
+                a[j * n + i] = v;
+            }
+        }
+        gp_log_ml(&a, &y, n)
+    }
+
+    /// Hidden boundary (a non-cooperative situation of the agent with itself): its model explains a jump with a
+    /// short length scale along k, instead of the zone being cut there. Candidates: dimensions whose box is at
+    /// least 3 length scales wide; cuts at the 20/35/50/65/80 % quantiles of the memory along k. Each half gets the
+    /// agent's length scales with l_k reset to the initial one (no jump left to absorb). The criticality is the gain
+    /// in log marginal likelihood of two models over one, per example; returns the best (k, cut, gain).
+    pub fn hidden_boundary(&self, p: &Params) -> Option<(usize, f64, f64)> {
+        let pts = self.points();
+        let n = pts.len();
+        if n < 4 * p.n_min {
+            return None;
+        }
+        let whole = Self::log_ml(&pts, &self.ls, p.noise);
+        let mut best: Option<(usize, f64, f64)> = None;
+        for k in 0..self.d {
+            if (self.hi[k] - self.lo[k]) < 3.0 * self.ls[k] || self.ls[k] >= p.length_scale {
+                continue;
+            }
+            let mut col: Vec<f64> = pts.iter().map(|q| q.0[k]).collect();
+            col.sort_by(|a, b| a.partial_cmp(b).unwrap());
+            let mut ls2 = self.ls.clone();
+            ls2[k] = p.length_scale;
+            for q in [0.2, 0.35, 0.5, 0.65, 0.8] {
+                let cut = col[((n as f64 - 1.0) * q) as usize];
+                let (l, r): (Vec<_>, Vec<_>) = pts.iter().cloned().partition(|q| q.0[k] <= cut);
+                if l.len() < 2 * p.n_min || r.len() < 2 * p.n_min {
+                    continue;
+                }
+                let gain = (Self::log_ml(&l, &ls2, p.noise) + Self::log_ml(&r, &ls2, p.noise) - whole) / n as f64;
+                if best.is_none_or(|b| gain > b.2) {
+                    best = Some((k, cut, gain));
+                }
+            }
+        }
+        best
+    }
+
+    /// Cut the zone at `cut` along `k`: self keeps the lower half, the returned agent the upper half. Both get
+    /// l_k reset to the initial length scale.
+    pub fn split_at(&mut self, k: usize, cut: f64, p: &Params) -> Agent {
+        let pts = self.points();
+        let (l, r): (Vec<_>, Vec<_>) = pts.into_iter().partition(|q| q.0[k] <= cut);
+        let mut b = Agent::new(&r[0].0, 0.0, self.err, self.d, self.m, self.ls.clone());
+        b.lo = self.lo.clone();
+        b.hi = self.hi.clone();
+        b.errsrc = self.errsrc;
+        b.err_ref = self.err_ref;
+        self.hi[k] = cut;
+        b.lo[k] = cut;
+        self.ls[k] = p.length_scale;
+        b.ls[k] = p.length_scale;
+        self.reset_memory(&l, p);
+        b.reset_memory(&r, p);
+        b
+    }
+
+    /// The zone becomes the bounding box of the memory (where the agent's knowledge comes from), 5 % margin.
+    pub fn zone_to_memory(&mut self) {
+        let pts = self.points();
+        if pts.is_empty() {
+            return;
+        }
+        for k in 0..self.d {
+            let (mn, mx) = pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), q| (a.min(q.0[k]), b.max(q.0[k])));
+            let m = 0.05 * (mx - mn).max(1e-9);
+            self.lo[k] = mn - m;
+            self.hi[k] = mx + m;
+        }
+    }
+
+    fn points(&self) -> Vec<(Vec<f64>, f64)> {
+        let mut order: Vec<usize> = (0..self.m).filter(|&j| self.valid[j]).collect();
+        order.sort_by_key(|&j| self.age[j]);
+        order.iter().map(|&j| (self.xrow(j).to_vec(), self.ys[j])).collect()
+    }
+
+    /// Gradient of the posterior mean at `x`: d f / d x_i = sum_j alpha_j k(x_j, x) (x_j,i - x_i) / l_i^2. Exact.
+    pub fn gradient(&mut self, x: &[f64], p: &Params) -> Vec<f64> {
+        self.predict(x, p); // fills the alpha cache
+        let al = &self.alpha.as_ref().unwrap().1;
+        let mut g = vec![0.0; self.d];
+        for j in 0..self.m {
+            if self.valid[j] {
+                let xj = self.xrow(j);
+                let w = kern(xj, x, &self.ls) * al[j];
+                for i in 0..self.d {
+                    g[i] += w * (xj[i] - x[i]) / (self.ls[i] * self.ls[i]);
+                }
+            }
+        }
+        g
+    }
+
+    /// The examples in memory, oldest first: (row-major inputs, outputs).
+    pub fn memory(&self) -> (Vec<f64>, Vec<f64>) {
+        let mut order: Vec<usize> = (0..self.m).filter(|&j| self.valid[j]).collect();
+        order.sort_by_key(|&j| self.age[j]);
+        let xs = order.iter().flat_map(|&j| self.xrow(j).to_vec()).collect();
+        let ys = order.iter().map(|&j| self.ys[j]).collect();
+        (xs, ys)
+    }
+
     /// Insert (x, y): first free slot, else replace the oldest example. O(M^2), exact recomputation every `refresh`.
     pub fn insert(&mut self, x: &[f64], y: f64, p: &Params) {
         let j = match self.valid.iter().position(|v| !v) {
@@ -121,6 +269,7 @@ impl Agent {
             None => (0..self.m).min_by_key(|&j| self.age[j]).unwrap(),
         };
         self.replace_slot(j, x, y, p);
+        self.seen += 1;
         self.since_exact += 1;
         if self.since_exact >= p.refresh {
             self.exact(p);
@@ -219,6 +368,7 @@ impl Agent {
             }
         }
         let (k, _, low) = best;
+        self.retractions += 1;
         let c = (self.hi[k] - self.lo[k]).max(1e-9);
         if low {
             self.lo[k] = x[k] + 1e-6 * c;
@@ -230,6 +380,7 @@ impl Agent {
 
     /// Incompetence, extension: grow the box to `x` with a 5 % margin.
     pub fn extend_to(&mut self, x: &[f64]) {
+        self.extensions += 1;
         for k in 0..self.d {
             let m = 0.05 * (self.hi[k] - self.lo[k]);
             self.lo[k] = self.lo[k].min(x[k] - m);

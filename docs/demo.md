@@ -38,7 +38,32 @@ process each, and criticality against the source.
    after a very bad one. Then a neighbour extends over the jump again. In the reference implementation, 40 % of the
    squared error on this world comes from such agents. We tried three fixes, none of which removed the bounces:
    forbidding extension over a point where the agent failed, judging errors against the GP's predictive variance,
-   and splitting agents whose memory is better explained by two models.
+   and splitting agents whose memory is better explained by two models. The last one is now a library option
+   (`boundary_split`, item 8 below); on this world it changes little (rolling RMSE 0.094 without, 0.090 with, one
+   run of the demo).
+7. **Read the organisation.** Hover over the plot. The card says who answers at that point and how:
+   - which agents, with which weight (the inverse of their error, normalised);
+   - each agent's value and **exact slope**, from its own Gaussian process, and the collective's slope, which is
+     the weighted mean of the agents' slopes (the black tangent);
+   - each agent's **confidence**, 1 − √(err / err of the source), and its typical error in output units;
+   - its memory, its box, and its life: when it was born, whether it was cut from another agent, how many times it
+     woke up.
+
+   The thin blue curves are the answering agents' own models over their boxes. Under the error plot, **Rules read
+   from the organisation** lists where the answering agent changes, with a trend and the agent's confidence. This
+   is the one-dimensional version of `ctxlearn.inspect` ([Reading the organisation](inspect.md)): there, the rules
+   become a decision tree over many inputs, each leaf with its confidence, error and purity.
+8. Tick **cut at hidden boundaries** (it switches on learned sensitivity). An agent whose memory is better
+   explained by two models cut at one point than by one model splits there, into a free slot (black marks). The
+   test compares the log marginal likelihoods of one Gaussian process and of two, as in the library.
+9. Tick **dormancy**, let it learn, press **Global drift**, wait, then press **Return to previous world**. Without
+   dormancy, the agents of the first world relearn the second one in place and the first world is lost. With it,
+   an agent in lasting conflict with its zone goes **dormant** (purple marks, purple outlines under the boxes): it
+   keeps its memory and its zone, and a new agent takes over. When the first world returns, the dormant agents find
+   that their model fits again and **wake up** (gold marks). In one run of each, the rolling RMSE was 0.14 one
+   second and a half after the return with dormancy, against 0.30 without, and both were back at the noise level
+   about three seconds later. The demo uses a faster conflict rate (0.05) than the library default (0.02), so that
+   agents fall asleep and wake within the few seconds a visitor waits.
 
 ## What you are seeing
 
@@ -49,8 +74,14 @@ process each, and criticality against the source.
 | red mark | inexactitude: \((y - f_a(x))^2 > \tau^2 e_a\), so the agent moves its nearest face just past \(x\) |
 | green mark | incompetence: no agent covers \(x\) and no neighbour predicts \(y\) well, so an agent is created |
 | strip *who answers* | `status`: blue 0 (covering agents), light blue 1 (neighbours), grey 2 (source) |
+| card under the plot | `Collective.explain(x)`: weights, values and exact gradients of the answering agents |
+| black mark | cut at a hidden boundary (`boundary_split`) |
+| purple mark / outline | an agent goes dormant (`dormancy`); its remembered zone |
+| gold mark | a dormant agent wakes up: its regime is back |
+| *Rules read from the organisation* | segments of \([0, 1]\) where one agent weighs most; `inspect.distill_tree` in many dimensions |
 
 Parameters: `radius=0.12`, `neighbourhood=0.03`, `tau=3`, `n_min=6`, `memory=30`, `length_scale=0.035`,
-`noise=0.01`, `capacity=60`, `overflow="forget"`, `adapt_every=10` and `zone_follows=False` when *learned sensitivity* is ticked, `neighbours_predict` on with the running mean as source and off
+`noise=0.01`, `capacity=60`, `overflow="forget"`, `adapt_every=10` and `zone_follows=False` when *learned sensitivity* is ticked,
+`boundary_split=0.05` when *cut at hidden boundaries* is ticked, `dormancy=True`, `conflict=0.3`, `conflict_rate=0.05` and `wake=0.1` when *dormancy* is ticked, `neighbours_predict` on with the running mean as source and off
 with the model as source. The code is in
 [`docs/javascripts/demo.js`](https://github.com/nverstaevel/ctxlearn/blob/main/docs/javascripts/demo.js).
